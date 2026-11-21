@@ -30,6 +30,7 @@ use Illuminate\Bus\Batch;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
 
 class Api360Service
 {
@@ -298,6 +299,21 @@ class Api360Service
                 }
 
                 if (!empty($items)) {
+                    // Validar por producto mantiene acotada la memoria en catálogos grandes.
+                    // Se revisa todo el lote antes de guardar el primer producto.
+                    $imageRules = [
+                        'photo' => ['sometimes', 'nullable', 'string', 'url:http,https', 'max:255'],
+                        'photo2' => ['sometimes', 'nullable', 'string', 'url:http,https', 'max:255'],
+                        'photo3' => ['sometimes', 'nullable', 'string', 'url:http,https', 'max:255'],
+                        'colors' => ['sometimes', 'array'],
+                        'colors.*' => ['array'],
+                        'colors.*.images' => ['sometimes', 'array'],
+                        'colors.*.images.*' => ['required', 'string', 'url:http,https', 'max:255'],
+                    ];
+                    foreach ($items as $item) {
+                        Validator::make($item, $imageRules)->validate();
+                    }
+
                     $syncedServerIds = [];
                     foreach ($items as $item) {
                         $syncedServerIds[] = $item['id'];
@@ -342,20 +358,22 @@ class Api360Service
                             ])
                         );
 
-                        // Procesar imágenes
-                        foreach (['photo', 'photo2', 'photo3'] as $photoField) {
-                            if (!empty($item[$photoField])) {
-                                $imageName = basename($item[$photoField]);
-                                Image::updateOrCreate(
-                                    [
-                                        'url' => $item[$photoField],
-                                        'product_id' => $product->id,
-                                    ],
-                                    [
-                                        'name' => $imageName,
-                                    ]
-                                );
+                        // Solo un conjunto completo permite retirar las fotos anteriores.
+                        $photoFields = ['photo', 'photo2', 'photo3'];
+                        $presentPhotoFields = array_intersect($photoFields, array_keys($item));
+                        if (!empty($presentPhotoFields)) {
+                            $photoUrls = [];
+                            foreach ($presentPhotoFields as $photoField) {
+                                if (!empty($item[$photoField])) {
+                                    $photoUrls[] = $item[$photoField];
+                                }
                             }
+                            $this->syncProductImages(
+                                $product->id,
+                                null,
+                                $photoUrls,
+                                count($presentPhotoFields) === count($photoFields)
+                            );
                         }
 
                         // Procesar Guía de Tallas (Tarea 4)
@@ -415,20 +433,8 @@ class Api360Service
 
                                 }
 
-                                if (!empty($color['images'])) {
-                                    foreach ($color['images'] as $imageUrl) {
-                                        $imageName = basename($imageUrl);
-                                        Image::updateOrCreate(
-                                            [
-                                                'url' => $imageUrl,
-                                                'product_id' => $product->id,
-                                                'color_id' => $colorInstance->id,
-                                            ],
-                                            [
-                                                'name' => $imageName,
-                                            ]
-                                        );
-                                    }
+                                if (array_key_exists('images', $color) && is_array($color['images'])) {
+                                    $this->syncProductImages($product->id, $colorInstance->id, $color['images']);
                                 }
                             }
 
@@ -501,6 +507,37 @@ class Api360Service
                 'message' => 'Error interno: ' . $e->getMessage(),
             ];
         }
+    }
+
+    private function syncProductImages(int $productId, ?int $colorId, array $urls, bool $replace = true): void
+    {
+        (new Image())->getConnection()->transaction(function () use ($productId, $colorId, $urls, $replace) {
+            // 360 guarda el nombre base; las cargas manuales guardan una ruta (producto/archivo).
+            $images = Image::where('product_id', $productId)
+                ->where('color_id', $colorId)
+                ->whereNull('subcategory_id')
+                ->where('name', 'not like', '%/%');
+
+            $syncedIds = [];
+            foreach (array_unique($urls) as $url) {
+                $image = (clone $images)->orderBy('id')->updateOrCreate(
+                    ['product_id' => $productId, 'color_id' => $colorId, 'url' => $url],
+                    ['name' => basename($url)]
+                );
+                $syncedIds[] = $image->id;
+            }
+
+            if ($replace) {
+                // Conserva una fila por URL dentro del producto y color correspondientes.
+                $images
+                    ->whereNotIn('id', $syncedIds)
+                    ->whereNotExists(function ($query) {
+                        $query->selectRaw(1)->from('banners')
+                            ->whereColumn('banners.image_id', 'image.id');
+                    })
+                    ->delete();
+            }
+        });
     }
 
     public function updateStock(array $data)

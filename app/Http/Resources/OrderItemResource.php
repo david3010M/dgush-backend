@@ -22,7 +22,7 @@ class OrderItemResource extends JsonResource
             'size' => $this->productDetail ? $this->productDetail->size->name : null,
 //            PARA LOS PEDIDOS DE LA TIENDA
             'description' => $this->productDetail ? $this->productDetail->product->description : null,
-            'image' => $this->productDetail ? $this->productDetail->product->image->url : null,
+            'image' => $this->productDetail ? $this->productDetail->product->image?->url : null,
             'product_id' => $this->productDetail ? $this->productDetail->product->id : null,
         ];
     }
