@@ -4,6 +4,7 @@ use App\Http\Controllers\AccessController;
 use App\Http\Controllers\AgencyController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\BannerController;
+use App\Http\Controllers\CartController;
 use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\ColorController;
 use App\Http\Controllers\CommentController;
@@ -57,6 +58,7 @@ Route::middleware(['auth:sanctum'])->group(function () {
 });
 
 // PUBLIC ROUTES
+Route::post('/cart/quote', [CartController::class, 'quote'])->name('cart.quote');
 Route::get('/product', [ProductController::class, 'index'])->name('product.index');
 //Route::post('/product', [ProductController::class, 'store'])->name('product.store');
 Route::post('/product/search', [ProductController::class, 'search'])->name('product.search');
