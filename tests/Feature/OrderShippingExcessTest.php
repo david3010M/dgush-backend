@@ -8,6 +8,7 @@ use App\Models\Zone;
 use App\Services\OrderService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
+use Tests\Feature\Concerns\CatalogProductFixtures;
 use Tests\TestCase;
 
 /**
@@ -22,10 +23,21 @@ use Tests\TestCase;
 class OrderShippingExcessTest extends TestCase
 {
     use DatabaseTransactions;
+    use CatalogProductFixtures;
 
     private const DISTRICT_SERVER_ID = 999223;
     private const ZONE_SERVER_ID = 999044;
     private const AGENCY_SERVER_ID = 999901;
+    private const PRODUCT_SERVER_ID = 999701;
+    private const OTHER_PRODUCT_SERVER_ID = 999702;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->catalogProduct(self::PRODUCT_SERVER_ID, ['price2' => 100]);
+        $this->catalogProduct(self::OTHER_PRODUCT_SERVER_ID, ['price2' => 100]);
+    }
 
     private function district(array $overrides = []): District
     {
@@ -66,8 +78,8 @@ class OrderShippingExcessTest extends TestCase
             'mode' => 'ENVIO',
             'district_id' => self::DISTRICT_SERVER_ID,
             'products' => [
-                ['id' => 1, 'quantity' => 4, 'price' => 100],
-                ['id' => 2, 'quantity' => 3, 'price' => 100],
+                ['id' => self::PRODUCT_SERVER_ID, 'quantity' => 4],
+                ['id' => self::OTHER_PRODUCT_SERVER_ID, 'quantity' => 3],
             ],
         ]);
 
@@ -86,7 +98,7 @@ class OrderShippingExcessTest extends TestCase
         $result = $this->calculate([
             'mode' => 'ENVIO',
             'district_id' => self::DISTRICT_SERVER_ID,
-            'products' => [['id' => 1, 'quantity' => 3, 'price' => 100]],
+            'products' => [['id' => self::PRODUCT_SERVER_ID, 'quantity' => 3]],
         ]);
 
         $this->assertSame(0, $result['excessUnits']);
@@ -101,7 +113,7 @@ class OrderShippingExcessTest extends TestCase
         $result = $this->calculate([
             'mode' => 'DELIVERY',
             'zone_id' => self::ZONE_SERVER_ID,
-            'products' => [['id' => 1, 'quantity' => 7, 'price' => 100]],
+            'products' => [['id' => self::PRODUCT_SERVER_ID, 'quantity' => 7]],
         ]);
 
         $this->assertSame(0, $result['excessUnits']);
@@ -115,7 +127,7 @@ class OrderShippingExcessTest extends TestCase
         $result = $this->calculate([
             'mode' => 'RECOJO',
             'branch_id' => 9,
-            'products' => [['id' => 1, 'quantity' => 7, 'price' => 100]],
+            'products' => [['id' => self::PRODUCT_SERVER_ID, 'quantity' => 7]],
         ]);
 
         $this->assertSame(0, $result['sendCost']);
@@ -129,7 +141,7 @@ class OrderShippingExcessTest extends TestCase
         $result = $this->calculate([
             'mode' => 'ENVIO',
             'district_id' => self::DISTRICT_SERVER_ID,
-            'products' => [['id' => 1, 'quantity' => 10, 'price' => 100]],
+            'products' => [['id' => self::PRODUCT_SERVER_ID, 'quantity' => 10]],
         ]);
 
         $this->assertSame(0, $result['excessUnits']);
@@ -143,7 +155,7 @@ class OrderShippingExcessTest extends TestCase
         $result = $this->calculate([
             'mode' => 'ENVIO',
             'district_id' => self::DISTRICT_SERVER_ID,
-            'products' => [['id' => 1, 'quantity' => 10, 'price' => 50]],
+            'products' => [['id' => self::PRODUCT_SERVER_ID, 'quantity' => 10]],
         ]);
 
         $this->assertSame(5.0, $result['excess']);
@@ -163,7 +175,7 @@ class OrderShippingExcessTest extends TestCase
             'mode' => 'ENVIO',
             'district_id' => self::DISTRICT_SERVER_ID,
             'agency_id' => self::AGENCY_SERVER_ID,
-            'products' => [['id' => 1, 'quantity' => 7, 'price' => 100]],
+            'products' => [['id' => self::PRODUCT_SERVER_ID, 'quantity' => 7]],
         ]);
 
         $this->assertSame(0, $result['baseSendCost']);
@@ -183,7 +195,7 @@ class OrderShippingExcessTest extends TestCase
             'mode' => 'ENVIO',
             'district_id' => self::DISTRICT_SERVER_ID,
             'agency_id' => self::AGENCY_SERVER_ID,
-            'products' => [['id' => 1, 'quantity' => 7, 'price' => 100]],
+            'products' => [['id' => self::PRODUCT_SERVER_ID, 'quantity' => 7]],
         ]);
 
         $this->assertSame(15.0, $result['baseSendCost']);
@@ -202,7 +214,7 @@ class OrderShippingExcessTest extends TestCase
             'mode' => 'ENVIO',
             'district_id' => self::DISTRICT_SERVER_ID,
             'agency_id' => self::AGENCY_SERVER_ID,
-            'products' => [['id' => 1, 'quantity' => 1, 'price' => 100]],
+            'products' => [['id' => self::PRODUCT_SERVER_ID, 'quantity' => 1]],
         ]);
 
         $this->assertSame(15.0, $result['sendCost']);
@@ -217,7 +229,7 @@ class OrderShippingExcessTest extends TestCase
             'mode' => 'DELIVERY',
             'zone_id' => self::ZONE_SERVER_ID,
             'agency_id' => self::AGENCY_SERVER_ID,
-            'products' => [['id' => 1, 'quantity' => 7, 'price' => 100]],
+            'products' => [['id' => self::PRODUCT_SERVER_ID, 'quantity' => 7]],
         ]);
 
         $this->assertEquals(12, $result['sendCost']);

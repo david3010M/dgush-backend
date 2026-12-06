@@ -21,6 +21,7 @@ use App\Models\User;
 use App\Models\Zone;
 use App\Services\Api360Service;
 use App\Services\AuditLogService;
+use App\Services\CartPricingService;
 use App\Services\CulquiService;
 use App\Services\OrderService;
 use Illuminate\Http\Request;
@@ -284,7 +285,8 @@ class OrderController extends Controller
                 ], 422);
             }
             //VALIDAR CALCULOS ANTES DE HACER EL CARGO
-            $calculatedValues = $this->orderService->calculate($request);
+            $zone = $request->mode === 'DELIVERY' ? Zone::find($request->zone_id) : null;
+            $calculatedValues = $this->orderService->calculate($request, $zone, $order->coupon);
 
             // Verificar si hubo algún error en el cálculo
             if (isset($calculatedValues['error'])) {
@@ -296,20 +298,15 @@ class OrderController extends Controller
 
             $total = $calculatedValues['total'];
             $shipping_cost = $calculatedValues['sendCost'];
-
-            // 1. Procesar el pago con Culqi
-            $result = $this->culqiService->createCharge($request);
-            AuditLogService::log('culqi_create_charge', $request->all(), $result);
-
-            if (!$result['success']) {
+            $amount = (int) round($total * 100);
+            if ((float) $request->amount !== (float) $amount) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'El pago falló.',
-                    'error' => $result['message'] ?? 'Error desconocido en el pago.',
-                ], 400);
+                    'message' => 'El monto del pago no coincide con el total del pedido. Actualiza el carrito.',
+                ], 422);
             }
 
-            // 2. Preparar el payload para 360
+            // Preparar el payload para 360
             $data_adicional = [];
 
 
@@ -319,7 +316,7 @@ class OrderController extends Controller
             $branchServer = null;
 
             if ($request->mode === 'ENVIO') {
-                $district = District::find($request->district_id);
+                $district = District::firstWhere('server_id', $request->district_id);
                 if ($district) {
                     $districtServer = $district->server_id;
                 } else {
@@ -342,7 +339,6 @@ class OrderController extends Controller
             }
 
             if ($request->mode === 'DELIVERY') {
-                $zone = Zone::find($request->zone_id);
                 if ($zone) {
                     $zoneServer = $zone->server_id;
                 } else {
@@ -395,18 +391,29 @@ class OrderController extends Controller
                 //verificar el requerido para ambos ENVIO(distrito), Delivery(zona)
                 "shipping_cost" => (float) $shipping_cost ?? 0, // puede ser 0, no negativo
 
-                "products" => $request->products ?? [],
+                "products" => $calculatedValues['products'],
             ];
 
-            if (isset($request->coupon)) {
-                $coupon = Coupon::where('code', $request->coupon)->first();
-                $data_adicional['coupon_id'] = $coupon->id;
+            if ($calculatedValues['couponId'] !== null) {
+                $data_adicional['coupon_id'] = $calculatedValues['couponId'];
             }
 
             // Si el UUID no está presente, lo dejamos vacío
             $uuid = $request->input('UUID', '');
 
-            // 3. Enviar el pedido a la API externa (360)
+            $request->merge(['amount' => $amount]);
+            $result = $this->culqiService->createCharge($request);
+            AuditLogService::log('culqi_create_charge', $request->all(), $result);
+
+            if (!$result['success']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'El pago falló.',
+                    'error' => $result['message'] ?? 'Error desconocido en el pago.',
+                ], 400);
+            }
+
+            // Enviar el pedido a la API externa (360)
             $api360Response = $this->culqiService->orderPostRequest('orders', $uuid, $payload);
             AuditLogService::log('api360_order_post', ['uuid' => $uuid, 'payload' => $payload], $api360Response);
 
@@ -511,7 +518,8 @@ class OrderController extends Controller
                 "excessAmount" => $calculatedValues['excessAmount'] ?? 0,
                 "excessUnits" => $calculatedValues['excessUnits'] ?? 0,
                 "discount" => $discount ?? 0, // puede ser 0, no negativo
-                "products" => $request->products ?? [],
+                "coupon_id" => $calculatedValues['couponId'],
+                "products" => $calculatedValues['products'],
             ];
 
             // Crear la orden
@@ -740,7 +748,7 @@ class OrderController extends Controller
         return response()->json(new OrderResource($order));
     }
 
-    public function update(Request $request, int $id)
+    public function update(Request $request, int $id, CartPricingService $cartPricing)
     {
         // Encontrar la orden existente
         $order = Order::find($id);
@@ -759,13 +767,16 @@ class OrderController extends Controller
             'orderItems.*.product_id' => 'required|exists:product,id',
             'orderItems.*.color_id' => 'required|exists:color,id',
             'orderItems.*.size_id' => 'required|exists:size,id',
-            'orderItems.*.quantity' => 'required|integer',
+            'orderItems.*.quantity' => 'required|integer|min:1',
             'coupon_id' => 'nullable|exists:coupon,id',
         ]);
 
         if ($validator->fails()) {
             return response()->json(['error' => $validator->errors()->first()], 422);
         }
+
+        $cart = $cartPricing->quote($request->input('orderItems'), 'id', 'product_id');
+        $products = $cart['products'];
 
         // Eliminar los productos actuales de la orden y revertir el stock
         foreach ($order->orderItems as $orderItem) {
@@ -777,58 +788,44 @@ class OrderController extends Controller
         }
 
         // Encontrar los detalles del nuevo producto
-        $products = $request->input('orderItems');
         $productDetails = [];
-        foreach ($products as $product) {
+        foreach ($products as $key => $product) {
             $productDetail = ProductDetails::where('product_id', $product['product_id'])
                 ->where('color_id', $product['color_id'])
                 ->where('size_id', $product['size_id'])
-                ->with(['product', 'color', 'size'])
                 ->first();
             if ($productDetail) {
-                $productDetails[] = $productDetail;
+                $productDetails[$key] = $productDetail;
             } else {
                 return response()->json(['error' => 'Product not found'], 404);
             }
         }
 
-        // Adjuntar los nuevos productos a la orden y calcular subtotal y cantidad
-        $quantity = 0;
-        $subtotal = 0;
-
+        // Adjuntar los nuevos productos con los precios calculados para el carrito.
         foreach ($productDetails as $key => $productDetail) {
             $stock = (float) $productDetail->stock;
-            if ($stock < $products[$key]['quantity']) {
+            $item = $products[$key];
+            if ($stock < $item['quantity']) {
                 return response()->json(['error' => 'The product is out of stock'], 422);
             }
 
-            $quantityOfProduct = $products[$key]['quantity'];
-            $priceChose = ($productDetail->product->liquidacion == true) ? $productDetail->product->priceLiquidacion :
-                ($productDetail->product->status == 'onsale' ? $productDetail->product->priceOferta :
-                    ($quantityOfProduct >= 12 ? $productDetail->product->price12 :
-                        ($quantityOfProduct >= 3 ? $productDetail->product->price2 :
-                            $productDetail->product->price1)));
-
             OrderItem::create([
-                'quantity' => $quantityOfProduct,
-                'price' => $priceChose,
+                'quantity' => $item['quantity'],
+                'price' => $item['price'],
                 'product_detail_id' => $productDetail->id,
                 'order_id' => $order->id,
             ]);
 
             $productDetail->update([
-                'stock' => $stock - $products[$key]['quantity'],
+                'stock' => $stock - $item['quantity'],
             ]);
-
-            $quantity += $products[$key]['quantity'];
-            $subtotal += $productDetail->product->price1 * $products[$key]['quantity'];
         }
 
         // Actualizar la orden con el nuevo subtotal y cantidad
         $order->update([
-            'subtotal' => $subtotal,
-            'total' => $subtotal, // Puedes aplicar descuentos o impuestos aquí si es necesario
-            'quantity' => $quantity,
+            'subtotal' => $cart['subtotal'],
+            'total' => $cart['subtotal'],
+            'quantity' => $cart['quantity'],
             'coupon_id' => $request->input('coupon_id'),
         ]);
 

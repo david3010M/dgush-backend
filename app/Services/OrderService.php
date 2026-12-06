@@ -25,24 +25,17 @@ class OrderService
     protected $api360Service;
 
     // Inyectamos el servicio en el controlador
-    public function __construct(Api360Service $api360Service)
+    public function __construct(Api360Service $api360Service, private CartPricingService $cartPricing)
     {
         $this->api360Service = $api360Service;
     }
 
-    public function calculate($request)
+    public function calculate($request, ?Zone $deliveryZone = null, ?Coupon $orderCoupon = null)
     {
         try {
-            // 1. Calcular subtotal desde los productos del request
-            $subtotal = collect($request->products)->sum(function ($item) {
-                return $item['price'] * $item['quantity'];
-            });
-
-            // Prendas totales del pedido: suma de quantity de todas las líneas,
-            // no número de líneas ni de SKUs. Es la base del exceso de envío.
-            $quantity = collect($request->products)->sum(function ($item) {
-                return (int) ($item['quantity'] ?? 0);
-            });
+            $cart = $this->cartPricing->quote($request->products);
+            $subtotal = $cart['subtotal'];
+            $quantity = $cart['quantity'];
 
             $total = 0;
             $sendCost = 0;
@@ -59,7 +52,7 @@ class OrderService
 
             if ($mode === 'DELIVERY') {
                 if (isset($request->zone_id) && !empty($request->zone_id)) {
-                    $zone = Zone::firstWhere('server_id', $request->zone_id);
+                    $zone = $deliveryZone ?? Zone::firstWhere('server_id', $request->zone_id);
                     $sendCost = $zone && $zone->sendCost !== null ? $zone->sendCost : 0;
                     $baseSendCost = (float) $sendCost;
                 }
@@ -93,20 +86,18 @@ class OrderService
             // 3. Calcular descuento si hay cupón
             $discount = 0;
 
-            if (isset($request->coupon) && !empty($request->coupon)) {
-                $coupon = Coupon::where('code', $request->coupon)->first();
+            $coupon = $request->filled('coupon') ? Coupon::firstWhere('code', $request->coupon) : $orderCoupon;
 
-                if ($coupon) {
-                    if ($coupon->type === 'percentage') {
-                        $discount = match ($coupon->indicator) {
-                            'subtotal' => $subtotal * $coupon->value / 100,
-                            'total' => $total * $coupon->value / 100,
-                            'sendCost' => $sendCost * $coupon->value / 100,
-                            default => 0,
-                        };
-                    } elseif ($coupon->type === 'discount') {
-                        $discount = $coupon->value;
-                    }
+            if ($coupon) {
+                if ($coupon->type === 'percentage') {
+                    $discount = match ($coupon->indicator) {
+                        'subtotal' => $subtotal * $coupon->value / 100,
+                        'total' => $total * $coupon->value / 100,
+                        'sendCost' => $sendCost * $coupon->value / 100,
+                        default => 0,
+                    };
+                } elseif ($coupon->type === 'discount') {
+                    $discount = $coupon->value;
                 }
             }
 
@@ -119,7 +110,7 @@ class OrderService
             }
 
             // 4. Total
-            $total = max(0, $subtotal + $sendCost - $discount); // evitar negativos
+            $total = round(max(0, $subtotal + $sendCost - $discount), 2);
 
             // Validar que el total no sea negativo
             if ($total < 0) {
@@ -130,6 +121,7 @@ class OrderService
             }
 
             return [
+                'products' => $cart['products'],
                 'subtotal' => $subtotal,
                 'quantity' => $quantity,
                 // Desglose del envío, para que el carrito explique el cobro sin recalcular.
@@ -140,6 +132,7 @@ class OrderService
                 'excessUnits' => $excessUnits,
                 'excessAmount' => $excessAmount,
                 'sendCost' => $sendCost,
+                'couponId' => $coupon?->id,
                 'discount' => $discount,
                 'total' => $total,
             ];

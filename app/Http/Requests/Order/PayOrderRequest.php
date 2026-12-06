@@ -67,12 +67,12 @@ class PayOrderRequest extends StoreRequest
      *         description="Lista de productos del pedido",
      *         @OA\Items(
      *             type="object",
-     *             required={"id", "quantity", "price"},
+     *             required={"id", "quantity"},
      *             @OA\Property(property="id", type="integer", description="ID del producto"),
      *             @OA\Property(property="color_id", type="integer", nullable=true, description="ID del color del producto (opcional)"),
      *             @OA\Property(property="size_id", type="integer", nullable=true, description="ID de la talla del producto (opcional)"),
      *             @OA\Property(property="quantity", type="integer", minimum=1, description="Cantidad solicitada del producto"),
-     *             @OA\Property(property="price", type="number", format="float", minimum=0, description="Precio unitario del producto"),
+     *             @OA\Property(property="price", type="number", format="float", minimum=0, description="Precio informado por el cliente. El pago usa el precio de catálogo calculado por el servidor."),
      *             @OA\Property(property="notes", type="string", nullable=true, description="Notas adicionales para el producto")
      *         )
      *     )
@@ -143,11 +143,11 @@ class PayOrderRequest extends StoreRequest
 
             // Products
             'products' => ['required', 'array', 'min:1'],
-            'products.*.id' => ['required', 'integer', Rule::exists('product', 'server_id')],
+            'products.*.id' => ['required', 'integer', Rule::exists('product', 'server_id')->whereNull('deleted_at')],
             'products.*.color_id' => ['nullable', 'integer', Rule::exists('color', 'server_id')],
             'products.*.size_id' => ['nullable', 'integer', Rule::exists('size', 'server_id')],
             'products.*.quantity' => ['required', 'integer', 'min:1'],
-            'products.*.price' => ['required', 'numeric', 'min:0'],
+            'products.*.price' => ['nullable', 'numeric', 'min:0'],
             'products.*.notes' => ['nullable', 'string'],
 
         ];
@@ -225,7 +225,6 @@ class PayOrderRequest extends StoreRequest
             'products.*.quantity.required' => 'La cantidad es obligatoria.',
             'products.*.quantity.integer' => 'La cantidad debe ser un número entero.',
             'products.*.quantity.min' => 'La cantidad debe ser al menos 1.',
-            'products.*.price.required' => 'El precio es obligatorio.',
             'products.*.price.numeric' => 'El precio debe ser un valor numérico.',
             'products.*.price.min' => 'El precio debe ser mayor o igual a 0.',
             'products.*.notes.string' => 'Las notas del producto deben ser texto.',

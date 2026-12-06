@@ -7,6 +7,7 @@ use App\Models\District;
 use App\Services\OrderService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
+use Tests\Feature\Concerns\CatalogProductFixtures;
 use Tests\TestCase;
 
 /**
@@ -23,14 +24,17 @@ use Tests\TestCase;
 class OrderShippingExcessCouponTest extends TestCase
 {
     use DatabaseTransactions;
+    use CatalogProductFixtures;
 
     private const SUBTOTAL = 1000.0;
     private const DISTRICT_SERVER_ID = 999223;
+    private const PRODUCT_SERVER_ID = 999701;
 
     protected function setUp(): void
     {
         parent::setUp();
 
+        $this->catalogProduct(self::PRODUCT_SERVER_ID, ['price2' => 100]);
         District::create([
             'name' => 'CHACHAPOYAS',
             'server_id' => self::DISTRICT_SERVER_ID,
@@ -59,7 +63,7 @@ class OrderShippingExcessCouponTest extends TestCase
             'mode' => 'ENVIO',
             'district_id' => self::DISTRICT_SERVER_ID,
             // 10 prendas a 100 => subtotal 1000
-            'products' => [['id' => 1, 'quantity' => 10, 'price' => 100]],
+            'products' => [['id' => self::PRODUCT_SERVER_ID, 'quantity' => 10]],
         ];
 
         if ($code !== null) {
