@@ -41,7 +41,7 @@ class FilterController extends Controller
             'color' => Color::all(),
             'sizes' => Size::all(),
             'subcategories' => Subcategory::all(),
-            'price' => Product::max('price1'),
+            'price' => Product::visibleInStore()->max('price1'),
             'status' => [
                 'onsale',
                 'new'

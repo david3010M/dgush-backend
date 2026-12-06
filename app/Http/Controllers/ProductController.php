@@ -52,7 +52,7 @@ class ProductController extends Controller
      */
     public function index()
     {
-        $products = Product::where('status_server', 1)->with('image')->orderBy('id', 'desc')->simplePaginate(12);
+        $products = Product::visibleInStore()->with('image')->orderBy('id', 'desc')->simplePaginate(12);
         ProductResource::collection($products);
         return response()->json($products);
     }
@@ -179,8 +179,13 @@ class ProductController extends Controller
 
     public function getProductLiquidacion()
     {
-        $products = Product::where('status_server', 1)->where('liquidacion', true)->get();
+        $products = Product::visibleInStore()->where('liquidacion', true)->get();
         return response()->json($products);
+    }
+
+    public function subcategoryRelated(int $id)
+    {
+        return response()->json(Product::getRelatedProducts($id));
     }
 
     /**
@@ -403,7 +408,7 @@ class ProductController extends Controller
         }
 
         //        FIND PRODUCT
-        $product = Product::where('status_server', 1)->find($id);
+        $product = Product::activeInStore()->find($id);
         if ($product) {
             //            GET COMMENTS
             $colors = $product->getColorsByProduct($id);
@@ -437,7 +442,7 @@ class ProductController extends Controller
         }
 
         // FIND PRODUCT
-        $product = Product::where('status_server', 1)->find($id);
+        $product = Product::activeInStore()->find($id);
         if ($product) {
             // GET PRODUCT DETAILS
             $productDetails = $product->getProductDetailsWithSizes($id);

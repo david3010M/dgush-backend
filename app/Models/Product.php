@@ -5,9 +5,11 @@ namespace App\Models;
 use App\Http\Resources\ProductResource;
 use App\Services\Api360Service;
 use App\Services\StockReservationService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -143,7 +145,7 @@ class Product extends Model
 
     public static function withImage()
     {
-        $query = Product::query();
+        $query = Product::visibleInStore();
         $query->addSelect([
             'image' => Image::select('url')
                 ->whereColumn('product_id', 'product.id')
@@ -164,9 +166,27 @@ class Product extends Model
         return $this->hasOne(SizeGuide::class);
     }
 
+    public function scopeActiveInStore(Builder $query): Builder
+    {
+        return $query->where('product.status_server', 1);
+    }
+
+    public function scopeVisibleInStore(Builder $query, ?Collection $colorIds = null, ?Collection $sizeIds = null): Builder
+    {
+        return $query->activeInStore()->when(
+            !config('storefront.show_out_of_stock') || $colorIds !== null || $sizeIds !== null,
+            fn (Builder $products) => $products->whereHas('productDetails', fn (Builder $details) => $details
+                ->visibleInStore()
+                ->when($colorIds !== null, fn (Builder $variants) => $variants->whereIn('color_id', $colorIds))
+                ->when($sizeIds !== null, fn (Builder $variants) => $variants->whereIn('size_id', $sizeIds)))
+        );
+    }
+
     public static function search($search, $status, $liquidacion, $score, $subcategory, $price, $color, $size, $sort, $direction, $per_page, $page)
     {
-        $query = Product::query()->where('status_server', 1);
+        $colorIds = $color ? Color::whereIn('value', $color)->pluck('id') : null;
+        $sizeIds = $size ? Size::whereIn('value', $size)->pluck('id') : null;
+        $query = Product::visibleInStore($colorIds, $sizeIds);
         if ($search) {
             $query->where(function ($query) use ($search) {
                 $query->where('name', 'like', '%' . $search . '%')
@@ -202,28 +222,6 @@ class Product extends Model
             });
         }
 
-        //        COLOR
-        if ($color) {
-            $color = Color::whereIn('value', $color)->pluck('id');
-            $query->whereHas('productColors', function ($query) use ($color) {
-                $query->whereIn('color_id', $color)
-                    ->where('product_details.status', true)
-                    ->where(function ($query) {
-                        $query->whereNull('color.status')
-                            ->orWhereIn('color.status', Color::ACTIVE_STATUS_VALUES);
-                    });
-            });
-        }
-
-        //        SIZE
-        if ($size) {
-            $size = Size::whereIn('value', $size)->pluck('id');
-            $query->whereHas('productSizes', function ($query) use ($size) {
-                $query->whereIn('size_id', $size)
-                    ->where('product_details.status', true);
-            });
-        }
-
         if ($sort == 'price-asc') {
             $sort = 'price1';
             $direction = 'asc';
@@ -244,7 +242,9 @@ class Product extends Model
 
     public static function searchNoLiquidacion($search, $status, $liquidacion, $score, $subcategory, $price, $color, $size, $sort, $direction, $per_page, $page)
     {
-        $query = Product::query()->where('status_server', 1);
+        $colorIds = $color ? Color::whereIn('id', $color)->pluck('id') : null;
+        $sizeIds = $size ? Size::whereIn('id', $size)->pluck('id') : null;
+        $query = Product::visibleInStore($colorIds, $sizeIds);
         if ($search) {
             $query->where(function ($query) use ($search) {
                 $query->where('name', 'like', '%' . $search . '%')
@@ -275,28 +275,6 @@ class Product extends Model
                 $query->whereBetween('price1', $price)
                     ->orWhereBetween('priceLiquidacion', $price)
                     ->orWhereBetween('priceOferta', $price);
-            });
-        }
-
-        //        COLOR
-        if ($color) {
-            $color = Color::whereIn('id', $color)->pluck('id');
-            $query->whereHas('productColors', function ($query) use ($color) {
-                $query->whereIn('color_id', $color)
-                    ->where('product_details.status', true)
-                    ->where(function ($query) {
-                        $query->whereNull('color.status')
-                            ->orWhereIn('color.status', Color::ACTIVE_STATUS_VALUES);
-                    });
-            });
-        }
-
-        //        SIZE
-        if ($size) {
-            $size = Size::whereIn('id', $size)->pluck('id');
-            $query->whereHas('productSizes', function ($query) use ($size) {
-                $query->whereIn('size_id', $size)
-                    ->where('product_details.status', true);
             });
         }
 
@@ -519,13 +497,13 @@ class Product extends Model
 
     public static function getRelatedProducts($id)
     {
-        $product = Product::find($id);
+        $subcategory = Product::activeInStore()->find($id)?->subcategory;
+        if (!$subcategory) {
+            return collect();
+        }
 
-        // Obtener el id de la categoría a partir de la subcategoría del producto
-        $categoryId = Subcategory::find($product->subcategory_id)->category_id;
-
-        return Product::whereHas('subcategory', function ($query) use ($categoryId) {
-            $query->where('category_id', $categoryId);
+        return Product::visibleInStore()->whereHas('subcategory', function ($query) use ($subcategory) {
+            $query->where('category_id', $subcategory->category_id);
         })
             ->where('id', '!=', $id)
             ->addSelect([

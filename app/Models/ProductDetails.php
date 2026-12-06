@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Services\StockReservationService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -55,6 +57,15 @@ class ProductDetails extends Model
     public function size()
     {
         return $this->belongsTo(Size::class);
+    }
+
+    public function scopeVisibleInStore(Builder $query): Builder
+    {
+        return $query->where('product_details.status', true)
+            ->whereHas('color', fn (Builder $color) => $color->active())
+            ->has('size')
+            ->when(!config('storefront.show_out_of_stock'), fn (Builder $details) => $details
+                ->whereRaw(StockReservationService::availableSql('product_details') . ' > 0'));
     }
 
     public function orderItems()

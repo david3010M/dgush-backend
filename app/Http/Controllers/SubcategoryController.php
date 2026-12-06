@@ -210,7 +210,7 @@ class SubcategoryController extends Controller
      */
     public function show(int $id)
     {
-        $subcategory = Subcategory::find($id)->load('products');
+        $subcategory = Subcategory::with(['products' => fn ($products) => $products->visibleInStore()])->find($id);
 
         if ($subcategory) {
             return $subcategory;

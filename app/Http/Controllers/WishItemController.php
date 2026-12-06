@@ -14,6 +14,8 @@ class WishItemController extends Controller
     {
         $wishItems = WishItem::with('productDetails.product.image', 'productDetails.color', 'productDetails.size')
             ->where('user_id', auth()->user()->id)
+            ->whereHas('productDetails', fn ($details) => $details->visibleInStore()
+                ->whereHas('product', fn ($products) => $products->activeInStore()))
             ->get();
 
         return response()->json($wishItems);
