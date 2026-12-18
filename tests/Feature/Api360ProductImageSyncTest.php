@@ -85,6 +85,16 @@ class Api360ProductImageSyncTest extends TestCase
         $this->assertTrue($result['status'], $result['message']);
     }
 
+    public function test_product_in_api_stays_active_even_when_360_status_is_false(): void
+    {
+        $this->sync(['status' => false]);
+        $this->assertSame('1', (string) Product::find($this->productId)->status_server);
+
+        config(['storefront.respect_360_product_status' => true]);
+        $this->sync(['status' => false]);
+        $this->assertSame('0', (string) Product::find($this->productId)->status_server);
+    }
+
     public function test_complete_sync_replaces_stale_photos_and_duplicates_and_keeps_four_color_images(): void
     {
         $photos = [

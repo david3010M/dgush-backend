@@ -350,6 +350,11 @@ class Api360Service
                         ]);
                         $processedFields['price12'] = $price12;
 
+                        // Un producto que llega en la API queda activo; los ausentes se desactivan abajo.
+                        if (!config('storefront.respect_360_product_status')) {
+                            $processedFields['status_server'] = 1;
+                        }
+
                         $product = $modelClass::withTrashed()->updateOrCreate(
                             ['server_id' => $item['id']],
                             array_merge($processedFields, [
