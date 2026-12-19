@@ -257,9 +257,8 @@ class Product extends Model
             $query->where('status', $status);
         }
 
-        if ($liquidacion !== null) {
-            $query->where('liquidacion', (bool) $liquidacion);
-        }
+        // La pestaña Catálogo muestra solo productos sin liquidación, salvo que se pida liquidacion=true.
+        $query->where('liquidacion', filter_var($liquidacion, FILTER_VALIDATE_BOOLEAN));
 
         if ($score) {
             $query->where('score', '>=', $score);
