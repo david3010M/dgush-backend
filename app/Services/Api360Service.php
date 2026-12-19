@@ -37,33 +37,22 @@ class Api360Service
 
     public function sincronizarDatos360($uuid)
     {
-        try {
-            Bus::batch([
-                new FetchCategoryJob($uuid),
-                new FetchSubcategoryJob($uuid),
-                new FetchColorJob($uuid),
-                new FetchSizeJob($uuid),
-                new FetchProductJob($uuid),
-                new FetchSedeJob($uuid), //revisar
-                new FetchZoneJob($uuid),
-
-                new FetchDepartmentJob($uuid),
-                new FetchProvincesJob($uuid),
-                new FetchDistrictJob($uuid),
-                new FetchAgencyJob($uuid),
-
-            ])
-                ->name('Sincronización de Datos 360')
-                ->onConnection('sync') // 🔹 Forzar ejecución inmediata
-                ->dispatch();
-
-            Log::info("Sincronización 360 iniciada con éxito.");
-        } catch (\Throwable $e) {
-            Log::error('Error en sincronización de datos 360', [
-                'message' => $e->getMessage(),
-                'uuid' => $uuid,
-            ]);
-        }
+        Bus::batch([
+            new FetchCategoryJob($uuid),
+            new FetchSubcategoryJob($uuid),
+            new FetchColorJob($uuid),
+            new FetchSizeJob($uuid),
+            new FetchProductJob($uuid),
+            new FetchSedeJob($uuid),
+            new FetchZoneJob($uuid),
+            new FetchDepartmentJob($uuid),
+            new FetchProvincesJob($uuid),
+            new FetchDistrictJob($uuid),
+            new FetchAgencyJob($uuid),
+        ])
+            ->name('Sincronización de Datos 360')
+            ->onConnection('sync')
+            ->dispatch();
     }
 
     public function fetch_zones(?string $uuid = '')

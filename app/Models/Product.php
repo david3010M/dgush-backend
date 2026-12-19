@@ -240,7 +240,7 @@ class Product extends Model
         }
     }
 
-    public static function searchNoLiquidacion($search, $status, $liquidacion, $score, $subcategory, $price, $color, $size, $sort, $direction, $per_page, $page)
+    public static function searchPaginated($search, $status, $liquidacion, $score, $subcategory, $price, $color, $size, $sort, $direction, $per_page, $page)
     {
         $colorIds = $color ? Color::whereIn('id', $color)->pluck('id') : null;
         $sizeIds = $size ? Size::whereIn('id', $size)->pluck('id') : null;
@@ -257,7 +257,9 @@ class Product extends Model
             $query->where('status', $status);
         }
 
-        $query->where('liquidacion', false);
+        if ($liquidacion !== null) {
+            $query->where('liquidacion', (bool) $liquidacion);
+        }
 
         if ($score) {
             $query->where('score', '>=', $score);

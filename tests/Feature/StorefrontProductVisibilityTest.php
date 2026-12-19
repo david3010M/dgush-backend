@@ -71,7 +71,11 @@ class StorefrontProductVisibilityTest extends TestCase
         $search = $this->postJson('/api/product/search', ['search' => 'ZZWEB'])->assertOk()->json();
         $this->assertEqualsCanonicalizing([$available->id, $clearance->id], array_column($search, 'id'));
         $this->postJson('/api/product/searchPaginate', ['search' => 'ZZWEB', 'per_page' => 1])
+            ->assertOk()->assertJsonPath('total', 2)->assertJsonPath('data.0.id', $clearance->id);
+        $this->postJson('/api/product/searchPaginate', ['search' => 'ZZWEB', 'liquidacion' => false])
             ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $available->id);
+        $this->postJson('/api/product/searchPaginate', ['search' => 'ZZWEB', 'liquidacion' => true])
+            ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $clearance->id);
 
         $clearanceList = $this->getJson('/api/product/liquidacion')->assertOk();
         $clearanceList->assertJsonFragment(['id' => $clearance->id])->assertJsonMissing(['id' => $clearanceSoldOut->id]);

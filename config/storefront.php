@@ -1,7 +1,7 @@
 <?php
 
 return [
-    'show_out_of_stock' => (bool) env('STOREFRONT_SHOW_OUT_OF_STOCK', false),
+    'show_out_of_stock' => (bool) env('STOREFRONT_SHOW_OUT_OF_STOCK', true),
 
     // 360Sys marca la mayoría de productos con status=false aunque estén activos y con stock
     // en TIENDA VIRTUAL; por defecto la tienda se guía por estar en la API y por el stock.

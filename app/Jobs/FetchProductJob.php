@@ -9,6 +9,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use RuntimeException;
 
 class FetchProductJob implements ShouldQueue
 {
@@ -25,6 +26,9 @@ class FetchProductJob implements ShouldQueue
 
     public function handle()
     {
-        $this->api360Service->fetch_product($this->uuid);
+        $result = $this->api360Service->fetch_product($this->uuid);
+        if (!$result['status']) {
+            throw new RuntimeException($result['message']);
+        }
     }
 }

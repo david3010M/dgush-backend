@@ -159,7 +159,7 @@ class ProductController extends Controller
 
         $per_page = $request->input('per_page', 9);
 
-        $products = Product::searchNoLiquidacion(
+        $products = Product::searchPaginated(
             request('search'),
             request('status'),
             request('liquidacion'),
