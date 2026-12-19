@@ -85,14 +85,21 @@ class Api360ProductImageSyncTest extends TestCase
         $this->assertTrue($result['status'], $result['message']);
     }
 
-    public function test_product_in_api_stays_active_even_when_360_status_is_false(): void
+    public function test_product_with_stock_is_hidden_when_360_disables_it_and_visible_when_reactivated(): void
     {
-        $this->sync(['status' => false]);
-        $this->assertSame('1', (string) Product::find($this->productId)->status_server);
+        $this->sync(['status' => false, 'on_clearance' => true, 'clearance_price' => 30], [[
+            'id' => $this->colors[0]['server_id'],
+            'sizes' => [['id' => 999903, 'stock' => 5]],
+        ]]);
 
-        config(['storefront.respect_360_product_status' => true]);
-        $this->sync(['status' => false]);
         $this->assertSame('0', (string) Product::find($this->productId)->status_server);
+        $this->postJson('/api/product/search', ['search' => 'ZZ BLUSA GRETA', 'liquidacion' => true])
+            ->assertOk()->assertExactJson([]);
+        $this->getJson('/api/product/'.$this->productId)->assertNotFound();
+
+        $this->sync(['status' => true, 'on_clearance' => true, 'clearance_price' => 30]);
+        $this->postJson('/api/product/search', ['search' => 'ZZ BLUSA GRETA', 'liquidacion' => true])
+            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $this->productId);
     }
 
     public function test_complete_sync_replaces_stale_photos_and_duplicates_and_keeps_four_color_images(): void

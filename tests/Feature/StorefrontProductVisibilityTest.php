@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\WishItem;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\Feature\Concerns\CatalogProductFixtures;
 use Tests\TestCase;
@@ -26,9 +27,9 @@ class StorefrontProductVisibilityTest extends TestCase
     {
         parent::setUp();
 
-        config(['storefront.show_out_of_stock' => false]);
-        $this->blue = Color::create(['name' => 'ZZWEB Azul', 'value' => 'zzweb-azul', 'hex' => '#0000FF']);
-        $this->medium = Size::create(['name' => 'ZZWEB M', 'value' => 'zzweb-m']);
+        $this->blue = Color::create(['name' => 'ZZWEB Azul', 'value' => 'zzweb-azul', 'hex' => '#0000FF', 'server_id' => 999821]);
+        $this->medium = Size::create(['name' => 'ZZWEB M', 'value' => 'zzweb-m', 'server_id' => 999822]);
+        Http::preventStrayRequests();
     }
 
     private function variant(Product $product, float $stock, array $attributes = []): ProductDetails
@@ -40,7 +41,7 @@ class StorefrontProductVisibilityTest extends TestCase
 
     public function test_storefront_hides_disabled_products_and_products_without_available_stock(): void
     {
-        $source = $this->catalogProduct(999811, ['name' => 'ZZWEB Ficha']);
+        $source = $this->catalogProduct(999811, ['name' => 'ZZ Ficha visible']);
         $available = $this->catalogProduct(999812, ['name' => 'ZZWEB Disponible']);
         $inactive = $this->catalogProduct(999813, ['name' => 'ZZWEB Inactivo', 'status_server' => 0, 'score' => 9]);
         $soldOut = $this->catalogProduct(999814, ['name' => 'ZZWEB Agotado', 'score' => 8]);
@@ -49,6 +50,7 @@ class StorefrontProductVisibilityTest extends TestCase
         $deletedVariant = $this->catalogProduct(999817, ['name' => 'ZZWEB Variante eliminada', 'score' => 5]);
         $clearance = $this->catalogProduct(999818, ['name' => 'ZZWEB Liquidación', 'liquidacion' => true, 'priceLiquidacion' => 60]);
         $clearanceSoldOut = $this->catalogProduct(999819, ['name' => 'ZZWEB Liquidación agotada', 'liquidacion' => true, 'priceLiquidacion' => 60]);
+        $this->variant($source, 2);
         $this->variant($available, 2);
         $this->variant($inactive, 2);
         $this->variant($soldOut, 0);
@@ -81,14 +83,28 @@ class StorefrontProductVisibilityTest extends TestCase
         $clearanceList->assertJsonFragment(['id' => $clearance->id])->assertJsonMissing(['id' => $clearanceSoldOut->id]);
 
         $subcategory = $this->getJson("/api/subcategory/{$source->subcategory_id}")->assertOk()->json('products');
-        $this->assertEqualsCanonicalizing([$available->id, $clearance->id], array_column($subcategory, 'id'));
+        $this->assertEqualsCanonicalizing([$source->id, $available->id, $clearance->id], array_column($subcategory, 'id'));
 
+        Http::fake(['https://sistema.360sys.com.pe/api/online-store/products/*/stock*' => Http::response(['stock' => 2])]);
         foreach (['product', 'productShow'] as $path) {
             $related = $this->getJson("/api/$path/{$source->id}")->assertOk()->json('productRelated');
             $this->assertEqualsCanonicalizing([$available->id, $clearance->id], array_column($related, 'id'));
+            foreach ([$inactive, $soldOut, $reserved, $disabledVariant, $deletedVariant, $clearanceSoldOut] as $hidden) {
+                $this->getJson("/api/$path/{$hidden->id}")->assertNotFound();
+            }
         }
         $related = $this->getJson("/api/product/subcategoryRelated/{$source->id}")->assertOk()->json();
         $this->assertEqualsCanonicalizing([$available->id, $clearance->id], array_column($related, 'id'));
+    }
+
+    public function test_product_page_hides_a_product_when_the_stock_refresh_depletes_it(): void
+    {
+        $product = $this->catalogProduct(999811);
+        $this->variant($product, 2);
+        Http::fake(['https://sistema.360sys.com.pe/api/online-store/products/*/stock*' => Http::response(['stock' => 0])]);
+
+        $this->getJson("/api/productShow/{$product->id}")->assertNotFound();
+        $this->getJson("/api/product/{$product->id}")->assertNotFound();
     }
 
     public function test_color_and_size_filters_match_the_same_available_variant(): void
@@ -121,25 +137,28 @@ class StorefrontProductVisibilityTest extends TestCase
             ->assertOk()->assertJsonFragment(['id' => $related->id]);
     }
 
-    public function test_setting_can_show_sold_out_products_and_favorites_but_never_disabled_products(): void
+    public function test_favorites_hide_sold_out_and_disabled_products(): void
     {
         $soldOut = $this->catalogProduct(999811, ['name' => 'ZZWEB Agotado']);
         $inactive = $this->catalogProduct(999812, ['name' => 'ZZWEB Inactivo', 'status_server' => 0]);
+        $available = $this->catalogProduct(999813, ['name' => 'ZZWEB Disponible']);
         $soldOutVariant = $this->variant($soldOut, 0);
         $inactiveVariant = $this->variant($inactive, 2);
+        $availableVariant = $this->variant($available, 2);
         $typeId = DB::table('typeuser')->insertGetId(['name' => 'ZZWEB']);
         $personId = DB::table('people')->insertGetId(['dni' => '87654321', 'email' => 'stock@example.com']);
         $user = User::factory()->create(['lastnames' => 'Test', 'typeuser_id' => $typeId, 'person_id' => $personId]);
-        $favorite = WishItem::create(['user_id' => $user->id, 'product_details_id' => $soldOutVariant->id]);
-        WishItem::create(['user_id' => $user->id, 'product_details_id' => $inactiveVariant->id]);
+        $soldOutFavorite = WishItem::create(['user_id' => $user->id, 'product_details_id' => $soldOutVariant->id]);
+        $inactiveFavorite = WishItem::create(['user_id' => $user->id, 'product_details_id' => $inactiveVariant->id]);
+        $availableFavorite = WishItem::create(['user_id' => $user->id, 'product_details_id' => $availableVariant->id]);
         Sanctum::actingAs($user);
 
-        $this->getJson('/api/wishitem')->assertOk()->assertJsonCount(0);
-
-        config(['storefront.show_out_of_stock' => true]);
-
-        $this->getJson('/api/wishitem')->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $favorite->id);
-        $this->postJson('/api/product/search', ['search' => 'ZZWEB'])
-            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $soldOut->id);
+        $this->getJson('/api/wishitem')->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $availableFavorite->id);
+        $this->getJson("/api/wishitem/{$availableFavorite->id}")->assertOk();
+        $this->getJson("/api/wishitem/{$soldOutFavorite->id}")->assertNotFound();
+        $this->getJson("/api/wishitem/{$inactiveFavorite->id}")->assertNotFound();
+        $this->postJson('/api/wishitem', [
+            'product_id' => $soldOut->id, 'color_id' => $this->blue->id, 'size_id' => $this->medium->id,
+        ])->assertNotFound();
     }
 }

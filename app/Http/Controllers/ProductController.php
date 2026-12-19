@@ -408,7 +408,7 @@ class ProductController extends Controller
         }
 
         //        FIND PRODUCT
-        $product = Product::activeInStore()->find($id);
+        $product = Product::visibleInStore()->find($id);
         if ($product) {
             //            GET COMMENTS
             $colors = $product->getColorsByProduct($id);
@@ -442,10 +442,14 @@ class ProductController extends Controller
         }
 
         // FIND PRODUCT
-        $product = Product::activeInStore()->find($id);
+        $product = Product::visibleInStore()->find($id);
         if ($product) {
             // GET PRODUCT DETAILS
             $productDetails = $product->getProductDetailsWithSizes($id);
+            if (!Product::visibleInStore()->whereKey($id)->exists()) {
+                return response()->json(['message' => 'Product not found'], 404);
+            }
+
             $comments = $product->comments($id);
             $images = $product->images($id);
             $productRelated = $product->getRelatedProducts($id);

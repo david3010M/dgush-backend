@@ -64,8 +64,7 @@ class ProductDetails extends Model
         return $query->where('product_details.status', true)
             ->whereHas('color', fn (Builder $color) => $color->active())
             ->has('size')
-            ->when(!config('storefront.show_out_of_stock'), fn (Builder $details) => $details
-                ->whereRaw(StockReservationService::availableSql('product_details') . ' > 0'));
+            ->whereRaw(StockReservationService::availableSql('product_details') . ' > 0');
     }
 
     public function orderItems()

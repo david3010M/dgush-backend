@@ -173,13 +173,10 @@ class Product extends Model
 
     public function scopeVisibleInStore(Builder $query, ?Collection $colorIds = null, ?Collection $sizeIds = null): Builder
     {
-        return $query->activeInStore()->when(
-            !config('storefront.show_out_of_stock') || $colorIds !== null || $sizeIds !== null,
-            fn (Builder $products) => $products->whereHas('productDetails', fn (Builder $details) => $details
-                ->visibleInStore()
-                ->when($colorIds !== null, fn (Builder $variants) => $variants->whereIn('color_id', $colorIds))
-                ->when($sizeIds !== null, fn (Builder $variants) => $variants->whereIn('size_id', $sizeIds)))
-        );
+        return $query->activeInStore()->whereHas('productDetails', fn (Builder $details) => $details
+            ->visibleInStore()
+            ->when($colorIds !== null, fn (Builder $variants) => $variants->whereIn('color_id', $colorIds))
+            ->when($sizeIds !== null, fn (Builder $variants) => $variants->whereIn('size_id', $sizeIds)));
     }
 
     public static function search($search, $status, $liquidacion, $score, $subcategory, $price, $color, $size, $sort, $direction, $per_page, $page)

@@ -36,7 +36,9 @@ class WishItemController extends Controller
         }
 
         // Encontrar los detalles del producto
-        $productDetails = ProductDetails::where('product_id', $request->input('product_id'))
+        $productDetails = ProductDetails::visibleInStore()
+            ->whereHas('product', fn ($product) => $product->activeInStore())
+            ->where('product_id', $request->input('product_id'))
             ->where('color_id', $request->input('color_id'))
             ->where('size_id', $request->input('size_id'))
             ->first();
@@ -72,7 +74,9 @@ class WishItemController extends Controller
         $wishItem = WishItem::with('productDetails.product', 'productDetails.color', 'productDetails.size')
             ->where('id', $id)
             ->where('user_id', auth()->user()->id)
-            ->get()->first();
+            ->whereHas('productDetails', fn ($details) => $details->visibleInStore()
+                ->whereHas('product', fn ($products) => $products->activeInStore()))
+            ->first();
 
         if (!$wishItem) {
             return response()->json(['error' => 'WishItem not found'], 404);
