@@ -24,7 +24,7 @@ class PersonController extends Controller
 
     public function show()
     {
-        $personId = auth()->user()->id;
+        $personId = auth()->user()->person_id;
         $person = Person::find($personId);
         if (!$person) return response()->json(['message' => 'Person not found'], 404);
         return response()->json(new PersonResource($person));
@@ -32,7 +32,7 @@ class PersonController extends Controller
 
     public function update(UpdatePersonRequest $request)
     {
-        $personId = auth()->user()->id;
+        $personId = auth()->user()->person_id;
         $person = Person::find($personId);
         if (!$person) return response()->json(['message' => 'Person not found'], 404);
         $person->update($request->all());
