@@ -16,7 +16,7 @@ class UpdatePersonRequest extends UpdateRequest
 //                nullable|email|unique:people,email|unique:users,email
                 'nullable',
                 'email',
-                Rule::unique('people', 'email')->ignore(auth()->user()->id),
+                Rule::unique('people', 'email')->ignore(auth()->user()->person_id),
                 Rule::unique('users', 'email')->ignore(auth()->user()->id),
             ],
             'phone' => 'nullable|string|min:9|max:9',
