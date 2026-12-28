@@ -3,6 +3,7 @@ namespace App\Services;
 
 use Culqi\Culqi;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -25,7 +26,7 @@ class CulquiService
      */
     public function createCharge(Request $request): array
     {
-        $charge = $this->culqi->Charges->create([
+        $payload = [
             "amount" => $request->amount,
             "capture" => true,
             "currency_code" => "PEN",
@@ -33,7 +34,37 @@ class CulquiService
             "email" => $request->email_address,
             "installments" => 0,
             "source_id" => $request->token,
-        ]);
+        ];
+
+        // Debe ser el mismo device_finger_print_id en el primer intento y en el posterior al 3DS.
+        if ($request->filled('device_finger_print_id')) {
+            $payload['antifraud_details'] = [
+                'first_name' => $request->customer_first_name,
+                'last_name' => $request->customer_last_name,
+                'phone_number' => $request->cellphone,
+                'device_finger_print_id' => $request->device_finger_print_id,
+            ];
+        }
+
+        if ($request->filled('authentication_3DS')) {
+            $payload['authentication_3DS'] = array_filter(Arr::only(
+                $request->input('authentication_3DS'),
+                ['eci', 'xid', 'cavv', 'protocolVersion', 'directoryServerTransactionId']
+            ));
+        }
+
+        $charge = $this->culqi->Charges->create($payload);
+
+        // No es un rechazo: el banco pide autenticar al titular (3DS) y aún no se cobró nada.
+        if (($charge->action_code ?? null) === 'REVIEW') {
+            return [
+                'success' => false,
+                'requires_3ds' => true,
+                'message' => 'Tu banco solicita verificar esta compra (3D Secure). Aún no se ha realizado ningún cobro.',
+                'object' => $charge,
+                'status' => 200,
+            ];
+        }
 
         if (!isset($charge->id)) {
             return [
