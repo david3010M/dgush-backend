@@ -95,9 +95,12 @@ class CartPricingTest extends TestCase
         Http::fake(['sistema.360sys.com.pe/*' => Http::response([], 404)]);
 
         $payment = $this->mock(CulquiService::class);
-        $payment->shouldReceive('createCharge')->once()
+        $payment->shouldReceive('createCharge')->twice()
             ->withArgs(fn (Request $request) => $request->amount === 24200)
-            ->andReturn(['success' => true, 'object' => ['id' => 'test-charge']]);
+            ->andReturn(
+                ['success' => false, 'requires_3ds' => true, 'message' => 'Verifica tu compra', 'object' => []],
+                ['success' => true, 'object' => ['id' => 'test-charge']],
+            );
         $payment->shouldReceive('orderPostRequest')->once()
             ->withArgs(fn ($path, $uuid, $payload) => $path === 'orders'
                 && $payload['total'] == 242 && array_column($payload['products'], 'price') === [100.0, 40.0])
@@ -129,6 +132,16 @@ class CartPricingTest extends TestCase
         ];
 
         $this->postJson("/api/order/$orderId/pay", $payload + ['amount' => 20200])->assertUnprocessable();
-        $this->postJson("/api/order/$orderId/pay", $payload + ['amount' => 24200])->assertOk()->assertJsonPath('success', true);
+        // Primer intento: el banco pide 3DS y no se registra nada en 360Sys (orderPostRequest solo ocurre una vez).
+        $this->postJson("/api/order/$orderId/pay", $payload + ['amount' => 24200])
+            ->assertOk()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('requires_3ds', true);
+        $this->assertDatabaseHas('order', ['id' => $orderId, 'server_id' => null]);
+
+        $this->postJson("/api/order/$orderId/pay", $payload + [
+            'amount' => 24200, 'authentication_3DS' => ['eci' => '05', 'xid' => 'x', 'cavv' => 'secreto-cavv'],
+        ])->assertOk()->assertJsonPath('success', true);
+        $this->assertDatabaseMissing('culqui_logs', [['request', 'like', '%secreto-cavv%']]);
     }
 }
