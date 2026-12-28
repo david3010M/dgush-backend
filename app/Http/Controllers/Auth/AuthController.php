@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Laravel\Sanctum\PersonalAccessToken;
 
 
 class AuthController extends Controller
@@ -243,7 +244,7 @@ class AuthController extends Controller
      * @OA\Get (
      *     path="/dgush-backend/public/api/authenticate",
      *     tags={"Authentication"},
-     *     summary="Authenticate user",
+     *     summary="Validate the session and renew the current token for 7 days",
      *     security={{"bearerAuth":{}}},
      *     @OA\Response(
      *         response=200,
@@ -358,11 +359,16 @@ class AuthController extends Controller
         $user = auth('sanctum')->user();
 
         if ($user) {
-            $user = User::find($user->id);
+            // Renueva el token en uso sin rotarlo: borrar los tokens cerraba la sesión en los demás
+            // equipos y también en este si el cliente no guardaba el access_token devuelto.
+            $current = $user->currentAccessToken();
+            if ($current instanceof PersonalAccessToken) {
+                $current->forceFill(['expires_at' => now()->addDays(7)])->save();
+                $token = $request->bearerToken();
+            } else {
+                $token = $user->createToken('AuthToken', expiresAt: now()->addDays(7))->plainTextToken;
+            }
 
-            $user->tokens()->delete();
-
-            $token = $user->createToken('AuthToken', ['expires_at' => now()->addDays(7)])->plainTextToken;
             $typeuser = $user->typeuser()->first();
             $persona = Person::where('id', $user->person_id)->first();
 
