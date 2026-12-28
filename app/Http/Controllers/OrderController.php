@@ -403,7 +403,16 @@ class OrderController extends Controller
 
             $request->merge(['amount' => $amount]);
             $result = $this->culqiService->createCharge($request);
-            AuditLogService::log('culqi_create_charge', $request->all(), $result);
+            AuditLogService::log('culqi_create_charge', $request->except('authentication_3DS'), $result);
+
+            // El frontend debe abrir Culqi3DS y reenviar el mismo pago con authentication_3DS.
+            if ($result['requires_3ds'] ?? false) {
+                return response()->json([
+                    'success' => false,
+                    'requires_3ds' => true,
+                    'message' => $result['message'],
+                ]);
+            }
 
             if (!$result['success']) {
                 return response()->json([
@@ -454,7 +463,7 @@ class OrderController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            AuditLogService::log('exception_caught', request()->all(), ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+            AuditLogService::log('exception_caught', request()->except('authentication_3DS'), ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
             return response()->json([
                 'success' => false,
                 'message' => 'Error inesperado: ' . $e->getMessage(),

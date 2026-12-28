@@ -38,6 +38,14 @@ class PayOrderRequest extends StoreRequest
      *     @OA\Property(property="description", type="string", maxLength=255, description="Descripción del cobro"),
      *     @OA\Property(property="email", type="string", format="email", description="Correo electrónico del cliente para la transacción"),
      *     @OA\Property(property="token", type="string", description="Token generado por Culqi"),
+     *     @OA\Property(property="device_finger_print_id", type="string", nullable=true, description="Resultado de Culqi3DS.generateDevice(). El mismo valor en ambos intentos"),
+     *     @OA\Property(property="authentication_3DS", type="object", nullable=true, description="parameters3DS de Culqi3DS. Solo en el segundo intento, cuando la respuesta trajo requires_3ds=true",
+     *         @OA\Property(property="eci", type="string"),
+     *         @OA\Property(property="xid", type="string"),
+     *         @OA\Property(property="cavv", type="string"),
+     *         @OA\Property(property="protocolVersion", type="string"),
+     *         @OA\Property(property="directoryServerTransactionId", type="string")
+     *     ),
 
      *     @OA\Property(property="mode", type="string", enum={"RECOJO", "DELIVERY", "ENVIO"}, description="Modo del pedido"),
      *     @OA\Property(property="scheduled_date", type="string", format="date", nullable=true, description="Fecha programada (opcional)"),
@@ -87,6 +95,8 @@ class PayOrderRequest extends StoreRequest
             'description' => ['required', 'string', 'max:255'],  // Descripción es obligatoria y con un límite de caracteres
             // 'email'                 => ['required', 'email'],              // Email debe ser válido
             'token' => ['required', 'string'],             // Token no debe estar vacío
+            'device_finger_print_id' => ['nullable', 'string', 'max:255'],
+            'authentication_3DS' => ['nullable', 'array'],
 
             //cupon
             'coupon_id' => ['nullable', 'integer', Rule::exists('coupon', 'id')],
