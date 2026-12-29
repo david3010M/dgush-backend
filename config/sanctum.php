@@ -48,6 +48,13 @@ return [
 
     'expiration' => null,
 
+    // Duración del access token. Por defecto igual a la sesión: bajarlo (ej. 60) solo cuando el
+    // frontend ya use POST /api/refreshToken, o las clientas serán enviadas al login al vencer.
+    'access_token_minutes' => (int) env('ACCESS_TOKEN_MINUTES', 10080),
+
+    // Tope de la sesión desde el login. El refresh token no se extiende.
+    'refresh_token_days' => 7,
+
     /*
     |--------------------------------------------------------------------------
     | Sanctum Middleware
