@@ -8,7 +8,7 @@ use App\Models\ForgetPasswordCode;
 use App\Models\Person;
 use App\Models\TypeUser;
 use App\Models\User;
-use Carbon\Carbon;
+use App\Services\AuthTokenService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
@@ -20,6 +20,10 @@ use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
+    public function __construct(private AuthTokenService $tokens)
+    {
+    }
+
     /**
      * Log out user.
      * @OA\Get (
@@ -54,7 +58,10 @@ class AuthController extends Controller
     public function logout(Request $request)
     {
         if (auth('sanctum')->user()) {
-            auth('sanctum')->user()->currentAccessToken()->delete();
+            $user = auth('sanctum')->user();
+            if ($user->currentAccessToken() instanceof PersonalAccessToken) {
+                $this->tokens->revoke($user, $user->currentAccessToken());
+            }
             return response()->json(['message' => 'Logged out successfully']);
         } else {
             return response()->json(['message' => 'User not authenticated'], 401);
@@ -219,13 +226,10 @@ class AuthController extends Controller
             $user = Auth::user();
             $persona = Person::where('id', $user->person_id)->first();
 
-            $token = $user->createToken('AuthToken', expiresAt: now()->addDays(7));
             $typeuser = $user->typeuser()->first();
             $typeuserAccess = $typeuser->getAccess($typeuser->id);
 
-            return response()->json([
-                'access_token' => $token->plainTextToken,
-//                'expires_at' => Carbon::parse($token->accessToken->expires_at)->toDateTimeString(),
+            return response()->json($this->tokens->issue($user) + [
                 'user' => $user,
                 'persona' => $persona,
                 'typeuser' => $typeuser,
@@ -244,7 +248,7 @@ class AuthController extends Controller
      * @OA\Get (
      *     path="/dgush-backend/public/api/authenticate",
      *     tags={"Authentication"},
-     *     summary="Validate the session and renew the current token for 7 days",
+     *     summary="Validate the session. Does not extend it, see POST /refreshToken",
      *     security={{"bearerAuth":{}}},
      *     @OA\Response(
      *         response=200,
@@ -359,21 +363,11 @@ class AuthController extends Controller
         $user = auth('sanctum')->user();
 
         if ($user) {
-            // Renueva el token en uso sin rotarlo: borrar los tokens cerraba la sesión en los demás
-            // equipos y también en este si el cliente no guardaba el access_token devuelto.
-            $current = $user->currentAccessToken();
-            if ($current instanceof PersonalAccessToken) {
-                $current->forceFill(['expires_at' => now()->addDays(7)])->save();
-                $token = $request->bearerToken();
-            } else {
-                $token = $user->createToken('AuthToken', expiresAt: now()->addDays(7))->plainTextToken;
-            }
-
             $typeuser = $user->typeuser()->first();
             $persona = Person::where('id', $user->person_id)->first();
 
             return response()->json([
-                'access_token' => $token,
+                'access_token' => $request->bearerToken(),
                 'user' => $user,
                 'persona' => $persona,
                 'typeuser' => $typeuser,
@@ -383,6 +377,37 @@ class AuthController extends Controller
         }
     }
 
+    /**
+     * Get a new access token
+     * @OA\Post (
+     *     path="/dgush-backend/public/api/refreshToken",
+     *     tags={"Authentication"},
+     *     summary="Get a new access token. The session ends 7 days after login",
+     *     @OA\RequestBody(
+     *         required=true,
+     *         @OA\JsonContent(@OA\Property(property="refresh_token", type="string"))
+     *     ),
+     *     @OA\Response(
+     *         response=200,
+     *         description="New access token",
+     *         @OA\JsonContent(
+     *             @OA\Property(property="access_token", type="string"),
+     *             @OA\Property(property="expires_at", type="string", format="date-time"),
+     *             @OA\Property(property="refresh_expires_at", type="string", format="date-time")
+     *         )
+     *     ),
+     *     @OA\Response(response=401, description="Refresh token invalid or expired")
+     * )
+     */
+    public function refreshToken(Request $request)
+    {
+        $token = $request->input('refresh_token');
+        $session = is_string($token) ? $this->tokens->refresh($token) : null;
+
+        return $session
+            ? response()->json($session)
+            : response()->json(['message' => 'Unauthenticated.'], 401);
+    }
 
     /**
      * Register a new user
@@ -512,12 +537,8 @@ class AuthController extends Controller
 
         $optionMenuAccess = $typeuser->getAccess($typeuser->id);
 
-        $token = $user->createToken('AuthToken', expiresAt: now()->addDays(7));
-
         return response()->json(
-            [
-                'access_token' => $token->plainTextToken,
-                'expires_at' => Carbon::parse($token->accessToken->expires_at)->toDateTimeString(),
+            $this->tokens->issue($user) + [
                 'user' => $user,
                 'typeuser' => $typeuser,
                 'persona' => $person,

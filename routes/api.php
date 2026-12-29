@@ -48,6 +48,7 @@ use Illuminate\Support\Facades\Route;
 // ROUTES FOR AUTHENTICATION
 Route::post('/login', [AuthController::class, 'login'])->name('login');
 Route::post('/register', [AuthController::class, 'register'])->name('register');
+Route::post('/refreshToken', [AuthController::class, 'refreshToken'])->name('refreshToken');
 Route::post('/forgetPassword', [AuthController::class, 'forgetPassword'])->name('forgetPassword');
 Route::post('/validateCode', [AuthController::class, 'validateCode'])->name('validateCode');
 
