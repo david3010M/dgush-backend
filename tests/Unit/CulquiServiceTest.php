@@ -87,6 +87,8 @@ class CulquiServiceTest extends TestCase
 
         $this->assertFalse($result['success']);
         $this->assertSame('Tarjeta sin fondos', $result['message']);
+        $this->assertSame(400, $result['status']);
+        $this->assertSame('card_declined', $result['code']);
         $this->assertSame('card_declined', $result['object']->code);
         $this->assertSame('insufficient_funds', $result['object']->decline_code);
     }
@@ -105,5 +107,17 @@ class CulquiServiceTest extends TestCase
         $this->assertFalse($result['success']);
         $this->assertSame('Imposible conectar a Culqi API', $result['object']);
         $this->assertStringContainsString('No pudimos confirmar el pago', $result['message']);
+        $this->assertSame(502, $result['status']);
+        $this->assertSame('payment_unconfirmed', $result['code']);
+    }
+
+    public function test_technical_reason_for_the_merchant_is_not_shown_to_the_customer(): void
+    {
+        [$result] = $this->charge('{"object":"error","type":"authentication_error","merchant_message":"Llave secreta inválida"}');
+
+        $this->assertSame(400, $result['status']);
+        $this->assertStringNotContainsString('Llave', $result['message']);
+        $this->assertSame('authentication_error', $result['code']);
+        $this->assertSame('Llave secreta inválida', $result['object']->merchant_message);
     }
 }

@@ -72,12 +72,23 @@ class CulquiService
             ];
         }
 
+        // Sin una respuesta legible de Culqi (por ejemplo, un corte de conexión) no se sabe si llegó a cobrar.
+        if (!is_object($charge)) {
+            return [
+                'success' => false,
+                'message' => 'No pudimos confirmar el pago. Antes de reintentar, revisa si tu banco registró el cobro.',
+                'code' => 'payment_unconfirmed',
+                'object' => $charge,
+                'status' => 502,
+            ];
+        }
+
         if (!isset($charge->id)) {
             return [
                 'success' => false,
-                // Sin motivo de Culqi (por ejemplo, un corte de conexión) no se sabe si llegó a cobrar.
-                'message' => $charge->user_message ?? $charge->merchant_message
-                    ?? 'No pudimos confirmar el pago. Antes de reintentar, revisa si tu banco registró el cobro.',
+                // merchant_message es para el comercio: queda en los logs, no se muestra a la clienta.
+                'message' => $charge->user_message ?? 'No se pudo procesar el pago. Intenta con otro medio de pago.',
+                'code' => $charge->code ?? $charge->type ?? 'payment_rejected',
                 'object' => $charge,
                 'status' => 400,
             ];

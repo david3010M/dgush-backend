@@ -418,8 +418,9 @@ class OrderController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'El pago falló.',
-                    'error' => $result['message'] ?? 'Error desconocido en el pago.',
-                ], 400);
+                    'error' => $result['message'],
+                    'code' => $result['code'],
+                ], $result['status']);
             }
 
             // Enviar el pedido a la API externa (360)

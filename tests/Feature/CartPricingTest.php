@@ -95,10 +95,15 @@ class CartPricingTest extends TestCase
         Http::fake(['sistema.360sys.com.pe/*' => Http::response([], 404)]);
 
         $payment = $this->mock(CulquiService::class);
-        $payment->shouldReceive('createCharge')->twice()
+        $payment->shouldReceive('createCharge')->times(4)
             ->withArgs(fn (Request $request) => $request->amount === 24200)
             ->andReturn(
                 ['success' => false, 'requires_3ds' => true, 'message' => 'Verifica tu compra', 'object' => []],
+                [
+                    'success' => false, 'message' => 'Tarjeta sin fondos', 'code' => 'card_declined', 'status' => 400,
+                    'object' => ['decline_code' => 'insufficient_funds', 'merchant_message' => 'Detalle interno'],
+                ],
+                ['success' => false, 'message' => 'No pudimos confirmar', 'code' => 'payment_unconfirmed', 'status' => 502, 'object' => 'x'],
                 ['success' => true, 'object' => ['id' => 'test-charge']],
             );
         $payment->shouldReceive('orderPostRequest')->once()
@@ -137,6 +142,14 @@ class CartPricingTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', false)
             ->assertJsonPath('requires_3ds', true);
+        // Rechazo: motivo y código para la clienta; el detalle interno queda solo en los logs.
+        $this->postJson("/api/order/$orderId/pay", $payload + ['amount' => 24200])
+            ->assertStatus(400)
+            ->assertExactJson(['success' => false, 'message' => 'El pago falló.', 'error' => 'Tarjeta sin fondos', 'code' => 'card_declined']);
+        // Sin respuesta de Culqi no se sabe si cobró: con 5xx el frontend no ofrece reintentar.
+        $this->postJson("/api/order/$orderId/pay", $payload + ['amount' => 24200])
+            ->assertStatus(502)
+            ->assertJsonPath('code', 'payment_unconfirmed');
         $this->assertDatabaseHas('order', ['id' => $orderId, 'server_id' => null]);
 
         $this->postJson("/api/order/$orderId/pay", $payload + [
