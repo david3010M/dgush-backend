@@ -9,6 +9,7 @@ use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\ColorController;
 use App\Http\Controllers\CommentController;
 use App\Http\Controllers\CouponController;
+use App\Http\Controllers\CulquiLogController;
 use App\Http\Controllers\DepartmentController;
 use App\Http\Controllers\DistrictController;
 use App\Http\Controllers\FilterController;
@@ -115,6 +116,7 @@ Route::group(
         //    ROUTES JUST FOR ADMIN USERS
         Route::group(['middleware' => ['checkAccess']], function () {
             Route::get('/logs', [LogController::class, 'index']);
+            Route::get('/culqi-logs', [CulquiLogController::class, 'index'])->name('culqiLogs.index');
 
             Route::get('/clients', [PersonController::class, 'index'])->name('person.index');
             Route::post('/product/image/{id}', [ImageController::class, 'uploadImages'])->name('product.images');
@@ -333,6 +335,9 @@ Route::group(
         Route::get('/downloadVoucherSend/{id}', [OrderController::class, 'downloadVoucherSend'])->name('order.downloadVoucherSend');
         Route::get('/sede', [SedeController::class, 'index'])->name('sede.index');
         Route::get('/sede/{id}', [SedeController::class, 'show'])->name('sede.show');
+
+        //    ERRORES DE LA VENTANA DE CULQI
+        Route::post('/checkout/error', [CulquiLogController::class, 'store'])->middleware('throttle:20,1')->name('checkout.error');
 
         //    IZI PAY
         Route::post('/izipay/createPaymentToken/{id}', [IziPayController::class, 'createPaymentToken'])->name('izipay.createPaymentToken');
