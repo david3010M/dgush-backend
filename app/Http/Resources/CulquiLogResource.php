@@ -32,8 +32,7 @@ class CulquiLogResource extends JsonResource
     {
         $sent = $this->decode($this->resource->request);
         $received = $this->decode($this->resource->response);
-        $object = $received['object'] ?? null;
-        $detail = $this->detail($object);
+        $detail = $this->detail($received['object'] ?? null);
         $amount = $sent['amount'] ?? null;
 
         return [
@@ -42,8 +41,8 @@ class CulquiLogResource extends JsonResource
             'action' => $this->action,
             'action_label' => CulquiLog::ACTIONS[$this->action] ?? $this->action,
             'status' => $this->status($received),
-            // Con el objeto en texto, el mensaje guardado es genérico y el motivo real está en el detalle.
-            'message' => (is_string($object) ? $this->text($detail, ['user_message', 'merchant_message', 'message']) : null)
+            // El mensaje guardado puede ser genérico: el motivo de Culqi está en el detalle.
+            'message' => $this->text($detail, ['user_message', 'merchant_message', 'message'])
                 ?? $this->text($received, ['message', 'user_message', 'merchant_message', 'error']),
             'code' => $this->text($detail + $received, ['code']),
             'decline_code' => $this->text($detail + $received, ['decline_code']),
