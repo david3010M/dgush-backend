@@ -15,18 +15,18 @@ class CulquiServiceTest extends TestCase
     ];
 
     /** @return array{0: array, 1: array} resultado del servicio y payload enviado a Culqi */
-    private function charge(object $culqiResponse, array $extra = []): array
+    private function charge(object|string $culqiResponse, array $extra = []): array
     {
         config(['services.culqi.secret_key' => 'sk_test_fake']);
 
         $charges = new class($culqiResponse) {
             public array $payload = [];
 
-            public function __construct(private object $response)
+            public function __construct(private object|string $response)
             {
             }
 
-            public function create(array $payload): object
+            public function create(array $payload): object|string
             {
                 $this->payload = $payload;
 
@@ -78,5 +78,32 @@ class CulquiServiceTest extends TestCase
         $this->assertArrayNotHasKey('requires_3ds', $result);
         $this->assertSame('Tarjeta sin fondos', $result['message']);
         $this->assertArrayNotHasKey('antifraud_details', $payload);
+    }
+
+    // culqi-php devuelve los errores HTTP como el texto JSON de la respuesta, no como objeto.
+    public function test_declined_card_as_json_text_keeps_the_culqi_message_and_code(): void
+    {
+        [$result] = $this->charge('{"object":"error","code":"card_declined","decline_code":"insufficient_funds","user_message":"Tarjeta sin fondos"}');
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('Tarjeta sin fondos', $result['message']);
+        $this->assertSame('card_declined', $result['object']->code);
+        $this->assertSame('insufficient_funds', $result['object']->decline_code);
+    }
+
+    public function test_review_as_json_text_asks_for_3ds(): void
+    {
+        [$result] = $this->charge('{"action_code":"REVIEW","user_message":"El usuario necesita autenticarse"}');
+
+        $this->assertTrue($result['requires_3ds']);
+    }
+
+    public function test_plain_text_error_is_logged_but_not_shown_to_the_customer(): void
+    {
+        [$result] = $this->charge('Imposible conectar a Culqi API');
+
+        $this->assertFalse($result['success']);
+        $this->assertSame('Imposible conectar a Culqi API', $result['object']);
+        $this->assertStringContainsString('No pudimos confirmar el pago', $result['message']);
     }
 }

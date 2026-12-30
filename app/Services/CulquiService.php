@@ -55,6 +55,12 @@ class CulquiService
 
         $charge = $this->culqi->Charges->create($payload);
 
+        // culqi-php devuelve los rechazos como el texto JSON de la respuesta, no como objeto.
+        if (is_string($charge)) {
+            $decoded = json_decode($charge);
+            $charge = is_object($decoded) ? $decoded : $charge;
+        }
+
         // No es un rechazo: el banco pide autenticar al titular (3DS) y aún no se cobró nada.
         if (($charge->action_code ?? null) === 'REVIEW') {
             return [
@@ -69,7 +75,9 @@ class CulquiService
         if (!isset($charge->id)) {
             return [
                 'success' => false,
-                'message' => $charge->user_message ?? $charge->merchant_message ?? 'Error al procesar el pago',
+                // Sin motivo de Culqi (por ejemplo, un corte de conexión) no se sabe si llegó a cobrar.
+                'message' => $charge->user_message ?? $charge->merchant_message
+                    ?? 'No pudimos confirmar el pago. Antes de reintentar, revisa si tu banco registró el cobro.',
                 'object' => $charge,
                 'status' => 400,
             ];
