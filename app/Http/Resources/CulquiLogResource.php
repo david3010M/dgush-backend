@@ -32,7 +32,8 @@ class CulquiLogResource extends JsonResource
     {
         $sent = $this->decode($this->resource->request);
         $received = $this->decode($this->resource->response);
-        $detail = is_array($received['object'] ?? null) ? $received['object'] : [];
+        $object = $received['object'] ?? null;
+        $detail = $this->detail($object);
         $amount = $sent['amount'] ?? null;
 
         return [
@@ -41,7 +42,9 @@ class CulquiLogResource extends JsonResource
             'action' => $this->action,
             'action_label' => CulquiLog::ACTIONS[$this->action] ?? $this->action,
             'status' => $this->status($received),
-            'message' => $this->text($received, ['message', 'user_message', 'merchant_message', 'error']),
+            // Con el objeto en texto, el mensaje guardado es genérico y el motivo real está en el detalle.
+            'message' => (is_string($object) ? $this->text($detail, ['user_message', 'merchant_message', 'message']) : null)
+                ?? $this->text($received, ['message', 'user_message', 'merchant_message', 'error']),
             'code' => $this->text($detail + $received, ['code']),
             'decline_code' => $this->text($detail + $received, ['decline_code']),
             // En api360_order_get_save, order_id es el id del pedido en 360, no el de la tienda.
@@ -51,6 +54,17 @@ class CulquiLogResource extends JsonResource
             'request' => Arr::except($sent, ['token', 'authentication_3DS']),
             'response' => $received,
         ];
+    }
+
+    private function detail($object): array
+    {
+        if (!is_string($object)) {
+            return is_array($object) ? $object : [];
+        }
+
+        $value = json_decode($object, true);
+
+        return is_array($value) ? $value : ['message' => $object];
     }
 
     private function decode($json): array

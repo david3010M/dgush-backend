@@ -97,4 +97,21 @@ class CulquiLogTest extends TestCase
         ]]]);
         $this->assertStringNotContainsString('tkn_secreto', $response->getContent());
     }
+
+    // Registros anteriores a la corrección de CulquiService: el motivo quedó como texto en object.
+    public function test_old_logs_show_the_reason_saved_as_text(): void
+    {
+        $this->travelTo('2031-01-15 08:03:00');
+        foreach (['{"code":"card_declined","decline_code":"insufficient_funds","user_message":"Tarjeta sin fondos"}', 'Imposible conectar a Culqi API'] as $object) {
+            AuditLogService::log('culqi_create_charge', ['amount' => 600], [
+                'success' => false, 'message' => 'Error al procesar el pago', 'object' => $object,
+            ]);
+        }
+
+        $this->actingAsType(1);
+        $this->getJson('/api/culqi-logs?from=2031-01-15&to=2031-01-15')->assertOk()->assertJson(['data' => [
+            ['status' => 'error', 'message' => 'Imposible conectar a Culqi API', 'code' => null],
+            ['status' => 'error', 'message' => 'Tarjeta sin fondos', 'code' => 'card_declined', 'decline_code' => 'insufficient_funds'],
+        ]]);
+    }
 }
