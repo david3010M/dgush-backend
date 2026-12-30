@@ -95,6 +95,7 @@ class CartPricingTest extends TestCase
         Http::fake(['sistema.360sys.com.pe/*' => Http::response([], 404)]);
 
         $payment = $this->mock(CulquiService::class);
+        $payment->shouldReceive('createCharge')->once()->andThrow(new \Exception('SQLSTATE detalle-interno'));
         $payment->shouldReceive('createCharge')->times(4)
             ->withArgs(fn (Request $request) => $request->amount === 24200)
             ->andReturn(
@@ -137,6 +138,14 @@ class CartPricingTest extends TestCase
         ];
 
         $this->postJson("/api/order/$orderId/pay", $payload + ['amount' => 20200])->assertUnprocessable();
+        // Error inesperado: el detalle técnico queda en los logs y no llega a la clienta.
+        $this->postJson("/api/order/$orderId/pay", $payload + ['amount' => 24200])
+            ->assertStatus(500)
+            ->assertExactJson([
+                'success' => false,
+                'message' => 'No pudimos confirmar el pago. Antes de reintentar, revisa si tu banco registró el cobro.',
+            ]);
+        $this->assertDatabaseHas('culqui_logs', [['action', '=', 'exception_caught'], ['response', 'like', '%detalle-interno%']]);
         // Primer intento: el banco pide 3DS y no se registra nada en 360Sys (orderPostRequest solo ocurre una vez).
         $this->postJson("/api/order/$orderId/pay", $payload + ['amount' => 24200])
             ->assertOk()

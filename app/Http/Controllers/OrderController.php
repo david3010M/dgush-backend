@@ -465,9 +465,10 @@ class OrderController extends Controller
 
         } catch (\Exception $e) {
             AuditLogService::log('exception_caught', ['order_id' => $id_order] + request()->except('authentication_3DS'), ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
+            // El detalle queda solo en los logs: puede incluir consultas SQL o datos internos.
             return response()->json([
                 'success' => false,
-                'message' => 'Error inesperado: ' . $e->getMessage(),
+                'message' => 'No pudimos confirmar el pago. Antes de reintentar, revisa si tu banco registró el cobro.',
             ], 500);
         }
     }
